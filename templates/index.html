@@ -1,56 +1,238 @@
 <!DOCTYPE html>
-<html lang="en">
+<html>
 <head>
-  <meta charset="UTF-8">
-  <title>GenAI</title>
-  <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+    <title>ECET AI Mentor</title>
+
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+
+    <style>
+        body {
+            font-family: Arial, sans-serif;
+            background-color: #f4f6f9;
+            margin: 0;
+            padding: 0;
+        }
+
+        .container {
+            width: 70%;
+            margin: 40px auto;
+            background: white;
+            padding: 30px;
+            border-radius: 10px;
+            box-shadow: 0px 4px 12px rgba(0,0,0,0.1);
+        }
+
+        h1 {
+            text-align: center;
+            color: #2c3e50;
+        }
+
+        form {
+            margin-bottom: 20px;
+        }
+
+        input {
+            width: 75%;
+            padding: 10px;
+            border-radius: 6px;
+            border: 1px solid #ccc;
+        }
+
+        button {
+            padding: 10px 15px;
+            border: none;
+            border-radius: 6px;
+            background-color: #3498db;
+            color: white;
+            cursor: pointer;
+        }
+
+        button:hover {
+            background-color: #2980b9;
+        }
+
+        .box {
+            border: 1px solid #ddd;
+            padding: 20px;
+            border-radius: 6px;
+            background-color: #fafafa;
+            margin-top: 10px;
+            line-height: 1.6;
+        }
+
+        .stats {
+            background-color: #eef2f7;
+            padding: 15px;
+            border-radius: 6px;
+            margin-top: 20px;
+        }
+
+        .spinner {
+            display: none;
+            text-align: center;
+            margin-top: 15px;
+        }
+
+        .loader {
+            border: 5px solid #f3f3f3;
+            border-top: 5px solid #3498db;
+            border-radius: 50%;
+            width: 35px;
+            height: 35px;
+            animation: spin 1s linear infinite;
+            margin: auto;
+        }
+
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+
+        hr {
+            margin: 30px 0;
+        }
+    </style>
 </head>
+
 <body>
-  <div class="container">
-    <h1>GenAI</h1>
-    <p>Your smart AI assistant</p>
 
-    <div id="chat-box"></div>
+<div class="container">
 
-    <form id="chat-form">
-      <input type="text" id="user-input" placeholder="Type your question..." required>
-      <button type="submit">Send</button>
+    <h1>🎓 ECET AI Mentor</h1>
+
+    <h3>📘 Ask a Question</h3>
+    <form action="/ask" method="post" onsubmit="showSpinner()">
+        <input type="text" name="question" placeholder="Enter your ECET question..." required>
+        <button type="submit">Ask</button>
     </form>
 
-    <footer>
-      <p>🔗 Powered by Wikipedia & Flask | <a href="https://github.com/abbu-pixel/GENAI1" target="_blank">Source on GitHub</a></p>
-    </footer>
-  </div>
+    <h3>📝 Generate Quiz</h3>
+    <form action="/quiz" method="post" onsubmit="showSpinner()">
+        <input type="text" name="topic" placeholder="Enter topic..." required>
+        <button type="submit">Generate</button>
+    </form>
 
-  <script>
-    const form = document.getElementById("chat-form");
-    const userInput = document.getElementById("user-input");
-    const chatBox = document.getElementById("chat-box");
+    <div id="spinner" class="spinner">
+        <div class="loader"></div>
+        <p>Generating response...</p>
+    </div>
 
-    form.addEventListener("submit", async (e) => {
-      e.preventDefault();
-      const userText = userInput.value;
-      appendMessage("You", userText);
-      userInput.value = "";
+    {% if answer %}
+        <hr>
+        <h3>📘 Mentor Answer</h3>
+        <div class="box">
+            {{ answer | safe }}
+        </div>
+    {% endif %}
 
-      const response = await fetch("/chat", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json"
-        },
-        body: JSON.stringify({ message: userText })
-      });
+    {% if quiz %}
+        <hr>
+        <h3>📝 Quiz</h3>
+        <div class="box">
+            {{ quiz | safe }}
+        </div>
+    {% endif %}
 
-      const data = await response.json();
-      appendMessage("GenAI", data.reply || "Error: No response");
-    });
+    <div class="stats">
+        <h3>📊 Study Overview</h3>
 
-    function appendMessage(sender, message) {
-      const p = document.createElement("p");
-      p.innerHTML = `<strong>${sender}:</strong> ${message}`;
-      chatBox.appendChild(p);
-      chatBox.scrollTop = chatBox.scrollHeight;
+        <p><strong>Total Study Sessions:</strong> {{ memory.study_sessions }}</p>
+
+        <p><strong>Topics Practiced:</strong></p>
+        <ul>
+            {% set topic_counts = {} %}
+            {% for topic in memory.practice_topics %}
+                {% if topic_counts.update({topic: topic_counts.get(topic, 0) + 1}) %}{% endif %}
+            {% endfor %}
+
+            {% for topic, count in topic_counts.items() %}
+                <li>{{ topic.capitalize() }} ({{ count }} times)</li>
+            {% endfor %}
+        </ul>
+    </div>
+
+    <hr>
+    <h3>📊 Quiz Practice Analytics</h3>
+    <canvas id="practiceChart"></canvas>
+
+    <hr>
+    <h3>⏳ Exam Timer (30 Minutes)</h3>
+    <div id="timer" style="font-size:22px; font-weight:bold;">30:00</div>
+    <button onclick="startTimer()">Start</button>
+    <button onclick="stopTimer()" style="background-color:#e74c3c;">Stop</button>
+    <button onclick="resetTimer()" style="background-color:#27ae60;">Reset</button>
+
+</div>
+
+<script>
+function showSpinner() {
+    document.getElementById("spinner").style.display = "block";
+}
+
+// Chart
+let practicedTopics = {{ memory.practice_topics | tojson }};
+let topicCounts = {};
+
+practicedTopics.forEach(topic => {
+    topicCounts[topic] = (topicCounts[topic] || 0) + 1;
+});
+
+new Chart(document.getElementById('practiceChart'), {
+    type: 'bar',
+    data: {
+        labels: Object.keys(topicCounts),
+        datasets: [{
+            label: 'Practice Frequency',
+            data: Object.values(topicCounts),
+            backgroundColor: '#3498db'
+        }]
+    },
+    options: {
+        responsive: true,
+        plugins: { legend: { display: false } }
     }
-  </script>
+});
+
+// Timer
+let time = 1800;
+let interval = null;
+
+function updateDisplay() {
+    let minutes = Math.floor(time / 60);
+    let seconds = time % 60;
+    document.getElementById("timer").innerText =
+        minutes + ":" + (seconds < 10 ? "0" + seconds : seconds);
+}
+
+function startTimer() {
+    if (interval !== null) return;
+
+    interval = setInterval(function() {
+        if (time > 0) {
+            time--;
+            updateDisplay();
+        } else {
+            clearInterval(interval);
+            interval = null;
+            alert("Time's up! Exam finished.");
+        }
+    }, 1000);
+}
+
+function stopTimer() {
+    clearInterval(interval);
+    interval = null;
+}
+
+function resetTimer() {
+    clearInterval(interval);
+    interval = null;
+    time = 1800;
+    updateDisplay();
+}
+
+updateDisplay();
+</script>
+
 </body>
 </html>
